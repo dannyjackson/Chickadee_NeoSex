@@ -26,7 +26,7 @@
 #     Q > 1 indicates that BCCH-MOCH similarity on the Z is older than BCCH-CACH similarity on the
 #     autosomes.
 #
-# Figure: (A) RND along selected autosomes (--auto_chroms; drawn only if autosomes are present),
+# Figure: (A) RND along selected autosomes, one subplot each (--auto_chroms; only if autosomes are present),
 # (B) RND along the Z, (C) RND by compartment. Panels A and B share the same y-axis.
 #
 # Outputs: <out>.windows.tsv, <out>.summary.tsv, <out>.test.tsv, <out>.png, <out>.pdf
@@ -339,22 +339,23 @@ draw_figure <- function() {
   xmax <- max(x)
   yv <- unlist(zw[paste0("dxy_n:", ingroup_pairs)])
 
-  # Selected autosomes (panel A), placed end to end with a gap between chromosomes
+  # Selected autosomes (panel A), one subplot per chromosome
   aw <- W[W$compartment == "autosomes" & W$chrom %in% auto_chroms, ]
   achr <- auto_chroms[auto_chroms %in% aw$chrom]
   has_a <- length(achr) > 0
   if (has_a) {
     alen <- vapply(achr, function(cc) max(aw$end[aw$chrom == cc]) / 1e6, numeric(1))
-    gap <- 0.02 * sum(alen)
-    aoff <- setNames(c(0, cumsum(alen + gap))[seq_along(achr)], achr)
-    aw <- aw[order(match(aw$chrom, achr), aw$start), ]
-    ax <- (aw$start + aw$end) / 2e6 + aoff[aw$chrom]
     yv <- c(yv, unlist(aw[paste0("dxy_n:", ingroup_pairs)]))
   }
   yr <- range(yv[is.finite(yv)])     # shared by panels A and B
 
   if (has_a) {
-    layout(matrix(c(1, 1, 2, 3), nrow = 2, byrow = TRUE), widths = c(2.4, 1), heights = c(1, 1.3))
+    # Top row: one cell per chromosome, widths proportional to length. Bottom row: Z (B) and
+    # compartments (C) at 2.4 : 1. Both rows are mapped onto a common grid of 200 columns.
+    nc <- 200
+    top <- findInterval(seq_len(nc) - 0.5, c(0, cumsum(alen) / sum(alen) * nc), rightmost.closed = TRUE)
+    bottom <- ifelse(seq_len(nc) <= round(nc * 2.4 / 3.4), length(achr) + 1, length(achr) + 2)
+    layout(rbind(top, bottom), heights = c(1, 1.3))
   } else {
     layout(matrix(1:2, nrow = 1), widths = c(2.4, 1))
   }
@@ -363,32 +364,35 @@ draw_figure <- function() {
 
   # A: RND along selected autosomes
   if (has_a) {
-    par(mar = c(4.5, 5, 3.5, 1))
-    xend <- aoff[length(achr)] + alen[length(achr)]
-    plot(NA, xlim = c(0, xend), ylim = yr, xaxs = "i", xaxt = "n", xlab = "", ylab = "", bty = "l")
-    title(ylab = ylab, line = 3.5)
-    title(xlab = "Position (Mb, BCCH reference)", line = 2.8)
-    abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
-    for (cc in achr) {
-      tk <- pretty(c(0, alen[cc]))
-      tk <- tk[tk <= alen[cc]]
-      axis(1, at = tk + aoff[cc], labels = tk)
-      mtext(auto_labels[cc], side = 3, at = aoff[cc] + alen[cc] / 2, line = 0.2, cex = 0.8, col = TEXT2)
+    for (j in seq_along(achr)) {
+      cc <- achr[j]
+      par(mar = c(4.5, if (j == 1) 5 else 2.5, 3.5, 1))
+      cw <- aw[aw$chrom == cc, ]
+      cw <- cw[order(cw$start), ]
+      ax <- (cw$start + cw$end) / 2e6
+      plot(NA, xlim = c(0, alen[j]), ylim = yr, xaxs = "i", xlab = "", ylab = "", bty = "l")
+      if (j == 1) title(ylab = ylab, line = 3.5)
+      title(xlab = "Position (Mb)", line = 2.5)
+      abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
+      for (p in ingroup_pairs) {
+        col <- pick(PAIRCOL, p)
+        y <- cw[[paste0("dxy_n:", p)]]
+        raw <- break_gaps(ax, y)
+        smo <- break_gaps(ax, roll_median(y))
+        lines(raw$x, raw$y, col = adjustcolor(col, alpha.f = 0.35), lwd = 0.5)
+        lines(smo$x, smo$y, col = col, lwd = 2)
+        a <- summ[summ$compartment == "autosomes" & summ$pair == p, ]
+        if (nrow(a)) abline(h = a$dxy_n, col = col, lwd = 1, lty = "42")
+      }
+      box(bty = "l")
+      mtext(auto_labels[cc], side = 3, adj = 0.5, line = 0.2, cex = 0.85, col = TEXT2)
+      if (j == 1) {
+        op <- par(xpd = NA)      # title may extend past the first chromosome's cell
+        mtext("A   RND along autosomes (dashed: autosomal value)", side = 3, adj = 0,
+              line = 1.8, cex = 1.1, col = "#191919")
+        par(op)
+      }
     }
-    seg_a <- match(aw$chrom, achr)                  # no smoothing across chromosomes
-    for (p in ingroup_pairs) {
-      col <- pick(PAIRCOL, p)
-      y <- aw[[paste0("dxy_n:", p)]]
-      raw <- break_gaps(ax, y)
-      smo <- break_gaps(ax, ave(y, seg_a, FUN = roll_median))
-      lines(raw$x, raw$y, col = adjustcolor(col, alpha.f = 0.35), lwd = 0.5)
-      lines(smo$x, smo$y, col = col, lwd = 2)
-      a <- summ[summ$compartment == "autosomes" & summ$pair == p, ]
-      if (nrow(a)) abline(h = a$dxy_n, col = col, lwd = 1, lty = "42")
-    }
-    box(bty = "l")
-    mtext(paste0("A   RND along ", paste(auto_labels[achr], collapse = ", "),
-                 " (dashed: autosomal value)"), side = 3, adj = 0, line = 1.8, cex = 1.1, col = "#191919")
   }
 
   # B: RND along the Z, shaded by recombination status in BCCH
