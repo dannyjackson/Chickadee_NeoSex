@@ -53,6 +53,16 @@ SHADE <- data.frame(start = c(0, 65501052),
                     label = c("neo-PAR", "ancestral non-PAR"),
                     col   = c("#f2f2f2", "#ffffff"),
                     stringsAsFactors = FALSE)
+# Z intervals excluded from compartment totals, drawn over the shading so that they are visible.
+# density > 0 draws hatching at the given angle; density < 0 gives a solid fill.
+EXCLUDED_STYLE <- data.frame(
+  region  = c("MOCH_stratum", "neo_nonPAR", "uncertain", "anc_nonPAR_CACHgap"),
+  legend  = c("MOCH-specific stratum", "Neo non-PAR (not plotted)",
+              "Neo/ancestral boundary (not plotted)", "Not placed on CACH Z"),
+  col     = c("#a6a6a6", "#c4c4c4", "#8c8c8c", "#a6a6a6"),
+  density = c(14, -1, -1, 14),
+  angle   = c(45, 0, 0, 135),
+  stringsAsFactors = FALSE)
 ORDER <- c("BCCH", "CACH", "MOCH", "BOCH")
 PAIRCOL <- c(BCCH_CACH = "#6a4ce2", BCCH_MOCH = "#008a17", CACH_MOCH = "#ec4647")
 PAIRNAME <- c(BCCH_CACH = "Black-capped vs Carolina", BCCH_MOCH = "Black-capped vs Mountain",
@@ -313,7 +323,7 @@ break_gaps <- function(x, y) {
 draw_figure <- function() {
   layout(matrix(1:2, nrow = 1), widths = c(2.4, 1))
   par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(3, 0.7, 0),
-      mar = c(4.5, 5, 4.5, 1))
+      mar = c(4.5, 5, 6.5, 1))
   ylab <- paste0("RND (dXY / dXY to ", out, ")")
 
   # A: RND along the Z, shaded by recombination status in BCCH
@@ -333,6 +343,16 @@ draw_figure <- function() {
     mtext(SHADE$label[j], side = 3, at = (SHADE$start[j] / 1e6 + e) / 2, line = 0.2,
           cex = 0.7, col = TEXT2)
   }
+  ex <- merge(Z_REGIONS, EXCLUDED_STYLE, by.x = "label", by.y = "region")
+  for (j in seq_len(nrow(ex))) {
+    rect(ex$start[j] / 1e6, yr[1] - 1, min(ex$end[j] / 1e6, xmax), yr[2] + 1, border = NA,
+         col = ex$col[j], density = ex$density[j], angle = ex$angle[j], lwd = 0.6)
+  }
+  legend("bottomleft", inset = c(0, 1.07), xpd = NA, horiz = TRUE, bty = "n", cex = 0.75,
+         legend = EXCLUDED_STYLE$legend, fill = EXCLUDED_STYLE$col, border = "#8c8c8c",
+         density = EXCLUDED_STYLE$density, angle = EXCLUDED_STYLE$angle,
+         title = "Excluded from compartment totals:", title.adj = 0, title.col = TEXT2,
+         text.col = "#191919")
   abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
   seg <- cumsum(c(TRUE, zw$compartment[-1] != zw$compartment[-nrow(zw)]))   # no smoothing across boundaries
   for (p in ingroup_pairs) {
@@ -350,7 +370,7 @@ draw_figure <- function() {
          lwd = 2, bg = "white", box.col = NA, cex = 0.8, text.col = "#191919")
   has_auto <- "autosomes" %in% summ$compartment
   mtext(paste0("A   RND along the Z", if (has_auto) " (dashed: autosomal value)" else ""),
-        side = 3, adj = 0, line = 2.2, cex = 1.1, col = "#191919")
+        side = 3, adj = 0, line = 5, cex = 1.1, col = "#191919")
 
   # B: compartment totals with block-bootstrap confidence intervals
   k <- length(ingroup_pairs)
@@ -369,15 +389,15 @@ draw_figure <- function() {
     points(xs, s$dxy_n, pch = 19, col = col, cex = 1.1)
   }
   box(bty = "l")
-  mtext("B   RND by compartment (95% CI)", side = 3, adj = 0, line = 2.2, cex = 1.1,
+  mtext("B   RND by compartment (95% CI)", side = 3, adj = 0, line = 5, cex = 1.1,
         col = "#191919")
 }
 
-png(paste0(out_pref, ".png"), width = 15, height = 5.5, units = "in", res = 200)
+png(paste0(out_pref, ".png"), width = 15, height = 6, units = "in", res = 200)
 draw_figure()
 invisible(dev.off())
 
-pdf(paste0(out_pref, ".pdf"), width = 15, height = 5.5)
+pdf(paste0(out_pref, ".pdf"), width = 15, height = 6)
 draw_figure()
 invisible(dev.off())
 

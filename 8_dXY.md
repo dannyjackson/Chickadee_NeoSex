@@ -63,6 +63,8 @@ Exclusions:
 - Windows at 14.78–25.44 and 62.17–63.07 Mb are excluded from the neo-PAR totals. These intervals recombine in BCCH but not in MOCH. They are still drawn in panel A, which is shaded by recombination status in BCCH.
 - Windows at 65.50–70.94 Mb are excluded from the ancestral non-PAR totals because this interval is not placed on the CACH Z assembly. They are still drawn in panel A.
 
+Panel A marks every excluded interval: hatching where windows are drawn but left out of the totals, and solid grey where windows are not drawn at all.
+
 Q is reported for the ancestral non-PAR.
 
 Outputs:
