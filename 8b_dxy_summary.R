@@ -298,7 +298,7 @@ if (!is.null(tests)) {
 
 
 ## ---- figure ---------------------------------------------------------------------------------
-
+## PNG
 png(paste0(out_pref, ".png"), width = 11, height = 8, units = "in", res = 200)
 layout(matrix(1:2, ncol = 1), heights = c(1.3, 1))
 par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(3, 0.7, 0))
@@ -360,5 +360,67 @@ mtext("B   RND by compartment (95% block-bootstrap CI)", side = 3, adj = 0, line
       col = "#191919")
 invisible(dev.off())
 
+## PDF
+pdf(paste0(out_pref, ".pdf"), width = 11, height = 8)
+layout(matrix(1:2, ncol = 1), heights = c(1.3, 1))
+par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(3, 0.7, 0))
+ylab <- paste0("RND (dXY / dXY to ", out, ")")
+
+# A: RND along the Z, shaded by recombination status in BCCH
+par(mar = c(4.5, 5, 4.5, 1))
+zw <- W[!W$compartment %in% c("autosomes", "anc_PAR"), ]
+zw <- zw[order(zw$start), ]
+x <- (zw$start + zw$end) / 2e6
+xmax <- max(x)
+yv <- unlist(zw[paste0("dxy_n:", ingroup_pairs)])
+yr <- range(yv[is.finite(yv)])
+plot(NA, xlim = c(0, xmax), ylim = yr, xaxs = "i", xlab = "Position on Z (Mb, BCCH reference)",
+     ylab = "", bty = "l")
+title(ylab = ylab, line = 3.5)
+for (j in seq_len(nrow(SHADE))) {
+  e <- min(SHADE$end[j] / 1e6, xmax)
+  rect(SHADE$start[j] / 1e6, yr[1] - 1, e, yr[2] + 1, col = SHADE$col[j], border = NA)
+  mtext(SHADE$label[j], side = 3, at = (SHADE$start[j] / 1e6 + e) / 2, line = 0.2,
+        cex = 0.7, col = TEXT2)
+}
+abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
+seg <- cumsum(c(TRUE, zw$compartment[-1] != zw$compartment[-nrow(zw)]))   # no smoothing across boundaries
+for (p in ingroup_pairs) {
+  col <- pick(PAIRCOL, p)
+  y <- zw[[paste0("dxy_n:", p)]]
+  lines(x, y, col = adjustcolor(col, alpha.f = 0.35), lwd = 0.5)
+  lines(x, ave(y, seg, FUN = roll_median), col = col, lwd = 2)
+  a <- summ[summ$compartment == "autosomes" & summ$pair == p, ]
+  if (nrow(a)) abline(h = a$dxy_n, col = col, lwd = 1, lty = "42")
+}
+box(bty = "l")
+legend("bottomleft", legend = pick(PAIRNAME, ingroup_pairs, ""), col = pick(PAIRCOL, ingroup_pairs),
+       lwd = 2, bg = "white", box.col = NA, cex = 0.8, text.col = "#191919")
+has_auto <- "autosomes" %in% summ$compartment
+mtext(paste0("A   RND along the Z", if (has_auto) " (dashed: autosomal value)" else ""),
+      side = 3, adj = 0, line = 2.2, cex = 1.1, col = "#191919")
+
+# B: compartment totals with block-bootstrap confidence intervals
+par(mar = c(3, 5, 3, 1))
+k <- length(ingroup_pairs)
+yr <- range(c(summ$dxy_n_lo, summ$dxy_n_hi), na.rm = TRUE)
+plot(NA, xlim = c(0.5, length(comps) + 0.5), ylim = yr, xaxt = "n", xlab = "", ylab = "", bty = "l")
+title(ylab = ylab, line = 3.5)
+abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
+axis(1, at = seq_along(comps), labels = LABEL[comps], tick = TRUE)
+for (j in seq_along(ingroup_pairs)) {
+  p <- ingroup_pairs[j]
+  s <- summ[summ$pair == p, ]
+  s <- s[match(comps, s$compartment), ]
+  xs <- seq_along(comps) + (j - (k + 1) / 2) * 0.22
+  col <- pick(PAIRCOL, p)
+  segments(xs, s$dxy_n_lo, xs, s$dxy_n_hi, col = col, lwd = 1.5)
+  points(xs, s$dxy_n, pch = 19, col = col, cex = 1.1)
+}
+box(bty = "l")
+mtext("B   RND by compartment (95% block-bootstrap CI)", side = 3, adj = 0, line = 1, cex = 1.1,
+      col = "#191919")
+invisible(dev.off())
+
 cat("\nwrote ", out_pref, ".windows.tsv, ", out_pref, ".summary.tsv, ",
-    if (!is.null(tests)) paste0(out_pref, ".test.tsv, ") else "", out_pref, ".png\n", sep = "")
+    if (!is.null(tests)) paste0(out_pref, ".test.tsv, ") else "", out_pref, ".png/pdf\n", sep = "")
