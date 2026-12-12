@@ -359,7 +359,9 @@ draw_figure <- function() {
   } else {
     layout(matrix(1:2, nrow = 1), widths = c(2.4, 1))
   }
-  par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(2.6, 0.6, 0),
+  # layout() shrinks the base text size when the grid has 3+ rows or columns; reset it so that
+  # text is drawn at the device point size.
+  par(cex = 1, fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(2.6, 0.6, 0),
       cex.axis = 0.8, cex.lab = 0.9, tcl = -0.3)
   # Bold panel letter at the top-left corner of the current figure region.
   panel_letter <- function(l, line) {
@@ -399,7 +401,7 @@ draw_figure <- function() {
   }
 
   # B: RND along the Z, shaded by recombination status in BCCH
-  par(mar = c(4, 4.5, 5, 1))
+  par(mar = c(6.2, 4.5, 5, 1))
   plot(NA, xlim = c(0, xmax), ylim = yr, xaxs = "i", xlab = "", ylab = "", bty = "l")
   title(ylab = ylab, line = 3.2)
   title(xlab = "Position on Z (Mb)", line = 2.2)
@@ -428,17 +430,27 @@ draw_figure <- function() {
   }
   box(bty = "l")
   leg_lab <- c(pick(PAIRNAME, ingroup_pairs, ""), if (has_auto) "Autosome-wide RND")
-  legend("bottomleft", inset = c(0, 1.12), xpd = NA, ncol = 2, bty = "n", cex = 0.85,
+  # Line legend above the plot; shading legend below the x-axis title. Positions are set in lines
+  # of text from the plot edge so that they do not depend on the plot's size.
+  ln <- par("csi") / par("pin")[2]                 # one text line as a fraction of plot height
+  legend(grconvertX(0, "npc", "user"), grconvertY(1 + 1.3 * ln, "npc", "user"), xjust = 0, yjust = 0,
+         xpd = NA, ncol = 2, bty = "n", cex = 0.85,
          text.col = "#191919", seg.len = 2.2, legend = leg_lab,
          col = c(pick(PAIRCOL, ingroup_pairs), if (has_auto) TEXT2),
          lwd = c(rep(2, length(ingroup_pairs)), if (has_auto) 1.2),
          lty = c(rep("solid", length(ingroup_pairs)), if (has_auto) "42"))
   panel_letter(letters_used[2], line = 3.6)
+  sh_lab <- c("Neo-PAR (BCCH)", "Ancestral non-PAR", EXCLUDED_STYLE$legend)
+  legend(grconvertX(0, "npc", "user"), grconvertY(-3.2 * ln, "npc", "user"), xjust = 0, yjust = 1,
+         xpd = NA, ncol = 3, bty = "n", cex = 0.8, text.col = "#191919",
+         legend = c(sh_lab[1:2], paste(sh_lab[-(1:2)], "(excluded)")),
+         fill = c(SHADE$col[1], "#ffffff", EXCLUDED_STYLE$col), border = "#8c8c8c",
+         density = c(-1, -1, EXCLUDED_STYLE$density), angle = c(0, 0, EXCLUDED_STYLE$angle))
 
   # C: compartment totals with block-bootstrap confidence intervals
   k <- length(ingroup_pairs)
   yr_c <- range(c(summ$dxy_n_lo, summ$dxy_n_hi), na.rm = TRUE)
-  par(mar = c(4, 4.5, 5, 1))
+  par(mar = c(6.2, 4.5, 5, 1))
   plot(NA, xlim = c(0.5, length(comps) + 0.5), ylim = yr_c, xaxt = "n", xlab = "", ylab = "", bty = "l")
   title(ylab = ylab, line = 3.2)
   abline(h = pretty(yr_c), col = "#eeeeee", lwd = 0.8)
@@ -456,7 +468,7 @@ draw_figure <- function() {
   panel_letter(letters_used[3], line = 3.6)
 }
 
-fig_h <- if (any(W$compartment == "autosomes" & W$chrom %in% auto_chroms)) 10.5 else 6
+fig_h <- if (any(W$compartment == "autosomes" & W$chrom %in% auto_chroms)) 12 else 6.5
 sel <- W[W$compartment == "autosomes" & W$chrom %in% auto_chroms, ]
 if (nrow(sel)) {
   cat("\nPanel A chromosomes (length, Mb): ",
