@@ -359,20 +359,28 @@ draw_figure <- function() {
   } else {
     layout(matrix(1:2, nrow = 1), widths = c(2.4, 1))
   }
-  par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(3, 0.7, 0))
+  par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(2.6, 0.6, 0),
+      cex.axis = 0.8, cex.lab = 0.9, tcl = -0.3)
+  # Bold panel letter at the top-left corner of the current figure region.
+  panel_letter <- function(l, line) {
+    op <- par(xpd = NA)
+    mtext(l, side = 3, line = line, at = grconvertX(0.005, "nfc", "user"), adj = 0, font = 2,
+          cex = 1.2, col = "#191919")
+    par(op)
+  }
   letters_used <- if (has_a) c("A", "B", "C") else c("", "A", "B")
 
   # A: RND along selected autosomes
   if (has_a) {
     for (j in seq_along(achr)) {
       cc <- achr[j]
-      par(mar = c(4.5, if (j == 1) 5 else 2.5, 3.5, 1))
+      par(mar = c(4, if (j == 1) 4.5 else 2.5, 2.5, 1))
       cw <- aw[aw$chrom == cc, ]
       cw <- cw[order(cw$start), ]
       ax <- (cw$start + cw$end) / 2e6
       plot(NA, xlim = c(0, alen[j]), ylim = yr, xaxs = "i", xlab = "", ylab = "", bty = "l")
-      if (j == 1) title(ylab = ylab, line = 3.5)
-      title(xlab = "Position (Mb)", line = 2.5)
+      if (j == 1) title(ylab = ylab, line = 3.2)
+      title(xlab = "Position (Mb)", line = 2.2)
       abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
       for (p in ingroup_pairs) {
         col <- pick(PAIRCOL, p)
@@ -385,37 +393,27 @@ draw_figure <- function() {
         if (nrow(a)) abline(h = a$dxy_n, col = col, lwd = 1, lty = "42")
       }
       box(bty = "l")
-      mtext(auto_labels[cc], side = 3, adj = 0.5, line = 0.2, cex = 0.85, col = TEXT2)
-      if (j == 1) {
-        op <- par(xpd = NA)      # title may extend past the first chromosome's cell
-        mtext("A   RND along autosomes (dashed: autosomal value)", side = 3, adj = 0,
-              line = 1.8, cex = 1.1, col = "#191919")
-        par(op)
-      }
+      mtext(auto_labels[cc], side = 3, adj = 0.5, line = 0.3, cex = 0.85, col = "#191919")
+      if (j == 1) panel_letter(letters_used[1], line = 1)
     }
   }
 
   # B: RND along the Z, shaded by recombination status in BCCH
-  par(mar = c(4.5, 5, 6.5, 1))
-  plot(NA, xlim = c(0, xmax), ylim = yr, xaxs = "i", xlab = "Position on Z (Mb, BCCH reference)",
-       ylab = "", bty = "l")
-  title(ylab = ylab, line = 3.5)
+  par(mar = c(4, 4.5, 5, 1))
+  plot(NA, xlim = c(0, xmax), ylim = yr, xaxs = "i", xlab = "", ylab = "", bty = "l")
+  title(ylab = ylab, line = 3.2)
+  title(xlab = "Position on Z (Mb)", line = 2.2)
   for (j in seq_len(nrow(SHADE))) {
     e <- min(SHADE$end[j] / 1e6, xmax)
     rect(SHADE$start[j] / 1e6, yr[1] - 1, e, yr[2] + 1, col = SHADE$col[j], border = NA)
     mtext(SHADE$label[j], side = 3, at = (SHADE$start[j] / 1e6 + e) / 2, line = 0.2,
-          cex = 0.7, col = TEXT2)
+          cex = 0.8, col = TEXT2)
   }
   ex <- merge(Z_REGIONS, EXCLUDED_STYLE, by.x = "label", by.y = "region")
   for (j in seq_len(nrow(ex))) {
     rect(ex$start[j] / 1e6, yr[1] - 1, min(ex$end[j] / 1e6, xmax), yr[2] + 1, border = NA,
          col = ex$col[j], density = ex$density[j], angle = ex$angle[j], lwd = 0.6)
   }
-  legend("bottomleft", inset = c(0, 1.07), xpd = NA, horiz = TRUE, bty = "n", cex = 0.75,
-         legend = EXCLUDED_STYLE$legend, fill = EXCLUDED_STYLE$col, border = "#8c8c8c",
-         density = EXCLUDED_STYLE$density, angle = EXCLUDED_STYLE$angle,
-         title = "Excluded from compartment totals:", title.adj = 0, title.col = TEXT2,
-         text.col = "#191919")
   abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
   seg <- cumsum(c(TRUE, zw$compartment[-1] != zw$compartment[-nrow(zw)]))   # no smoothing across boundaries
   for (p in ingroup_pairs) {
@@ -429,18 +427,22 @@ draw_figure <- function() {
     if (nrow(a)) abline(h = a$dxy_n, col = col, lwd = 1, lty = "42")
   }
   box(bty = "l")
-  legend("bottomleft", legend = pick(PAIRNAME, ingroup_pairs, ""), col = pick(PAIRCOL, ingroup_pairs),
-         lwd = 2, bg = "white", box.col = NA, cex = 0.8, text.col = "#191919")
-  mtext(paste0(letters_used[2], "   RND along the Z", if (has_auto) " (dashed: autosomal value)" else ""),
-        side = 3, adj = 0, line = 5, cex = 1.1, col = "#191919")
+  leg_lab <- c(pick(PAIRNAME, ingroup_pairs, ""), if (has_auto) "Autosome-wide RND")
+  legend("bottomleft", inset = c(0, 1.12), xpd = NA, ncol = 2, bty = "n", cex = 0.85,
+         text.col = "#191919", seg.len = 2.2, legend = leg_lab,
+         col = c(pick(PAIRCOL, ingroup_pairs), if (has_auto) TEXT2),
+         lwd = c(rep(2, length(ingroup_pairs)), if (has_auto) 1.2),
+         lty = c(rep("solid", length(ingroup_pairs)), if (has_auto) "42"))
+  panel_letter(letters_used[2], line = 3.6)
 
   # C: compartment totals with block-bootstrap confidence intervals
   k <- length(ingroup_pairs)
   yr_c <- range(c(summ$dxy_n_lo, summ$dxy_n_hi), na.rm = TRUE)
+  par(mar = c(4, 4.5, 5, 1))
   plot(NA, xlim = c(0.5, length(comps) + 0.5), ylim = yr_c, xaxt = "n", xlab = "", ylab = "", bty = "l")
-  title(ylab = ylab, line = 3.5)
+  title(ylab = ylab, line = 3.2)
   abline(h = pretty(yr_c), col = "#eeeeee", lwd = 0.8)
-  axis(1, at = seq_along(comps), labels = LABEL[comps], tick = TRUE, padj = 0.5, cex.axis = 0.9)
+  axis(1, at = seq_along(comps), labels = LABEL[comps], tick = TRUE, padj = 0.5)
   for (j in seq_along(ingroup_pairs)) {
     p <- ingroup_pairs[j]
     s <- summ[summ$pair == p, ]
@@ -451,8 +453,7 @@ draw_figure <- function() {
     points(xs, s$dxy_n, pch = 19, col = col, cex = 1.1)
   }
   box(bty = "l")
-  mtext(paste0(letters_used[3], "   RND by compartment (95% CI)"), side = 3, adj = 0, line = 5,
-        cex = 1.1, col = "#191919")
+  panel_letter(letters_used[3], line = 3.6)
 }
 
 fig_h <- if (any(W$compartment == "autosomes" & W$chrom %in% auto_chroms)) 10.5 else 6
@@ -463,11 +464,11 @@ if (nrow(sel)) {
                     tapply(sel$end, sel$chrom, max)[unique(sel$chrom)] / 1e6), collapse = "; "), "\n", sep = "")
 }
 
-png(paste0(out_pref, ".png"), width = 15, height = fig_h, units = "in", res = 200)
+png(paste0(out_pref, ".png"), width = 15, height = fig_h, units = "in", res = 300, pointsize = 20)
 draw_figure()
 invisible(dev.off())
 
-pdf(paste0(out_pref, ".pdf"), width = 15, height = fig_h)
+pdf(paste0(out_pref, ".pdf"), width = 15, height = fig_h, pointsize = 20)
 draw_figure()
 invisible(dev.off())
 
