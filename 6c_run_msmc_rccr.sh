@@ -23,8 +23,14 @@
 #   MSMC2=msmc2  MSMCTOOLS=~/programs/msmc-tools  MSMCIM=~/programs/MSMC-IM
 #   THREADS=24  NUM_OPT=100  P_PAR="1*2+15*1+1*2"   (as in the Sulidae runs)
 #   RUN_IM=0  MU=4.6e-9       (RUN_IM=1 adds MSMC-IM; MU per site per generation)
+#   IM_N=200000               (MSMC-IM initial population sizes, -N1 and -N2)
+#   IM_BETAS="1e-8,1e-6 1e-8,1e-5 1e-9,1e-6"
+#                             (MSMC-IM regularisation settings; the first is the default,
+#                              the others are sensitivity runs)
+#   IM_DIR=<OUTPUT_DIR>/msmcim_N<IM_N>
 #   INPUT_DIR=...  OUTPUT_DIR=...   (used by 6d to rerun on bootstraps)
-# Runs whose .final.txt already exists are skipped; delete to rerun.
+# Runs whose .final.txt already exists are skipped; delete to rerun. Rerunning with RUN_IM=1
+# after MSMC2 has finished therefore fits MSMC-IM only.
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
@@ -38,11 +44,14 @@ NUM_OPT=${NUM_OPT:-100}
 P_PAR=${P_PAR:-"1*2+15*1+1*2"}
 RUN_IM=${RUN_IM:-0}
 MU=${MU:-4.6e-9}
+IM_N=${IM_N:-200000}
+IM_BETAS=${IM_BETAS:-"1e-8,1e-6 1e-8,1e-5 1e-9,1e-6"}
 OUTBASE=${PROJDIR}/analyses/msmc_rccr
 TAG=$(echo ${SPECIES} | tr ' ' '_')
 INPUT_DIR=${INPUT_DIR:-${OUTBASE}/input}
 OUTPUT_DIR=${OUTPUT_DIR:-${OUTBASE}/output}
 INPUT_GLOB=${INPUT_GLOB:-msmc_input.${TAG}.*.txt}
+IM_DIR=${IM_DIR:-${OUTPUT_DIR}/msmcim_N${IM_N}}
 
 mkdir -p ${OUTPUT_DIR}/log_and_loop
 
@@ -63,6 +72,7 @@ echo "Species / haplotypes: $(for s in ${SPECIES}; do printf '%s=%s,%s ' $s ${H1
 echo "Inputs: $(echo ${INPUTS} | wc -w) files in ${INPUT_DIR}"
 echo "Time pattern: ${P_PAR}; iterations: ${NUM_OPT}; threads: ${THREADS}"
 echo "Output dir: ${OUTPUT_DIR}"
+[[ ${RUN_IM} == 1 ]] && echo "MSMC-IM: mu ${MU}; -N1/-N2 ${IM_N}; beta ${IM_BETAS}; output ${IM_DIR}"
 
 run_msmc () {   # $1 = output prefix, $2 = index string, $3 = extra flags
   local OUT=${OUTPUT_DIR}/$1
@@ -96,11 +106,22 @@ for ((a=0; a<${#SP_ARR[@]}; a++)); do
     fi
 
     # --- 3. Optional MSMC-IM: time-resolved migration rate m(t) and M(t) ---
-    if [[ ${RUN_IM} == 1 && ! -s ${OUTPUT_DIR}/msmcim/${PAIR}.b1_1e-08.b2_1e-06.MSMC_IM.estimates.txt ]]; then
-      mkdir -p ${OUTPUT_DIR}/msmcim
-      python3 ${MSMCIM}/MSMC_IM.py -mu ${MU} -p "${P_PAR}" -beta 1e-8,1e-6 \
-        -o ${OUTPUT_DIR}/msmcim/${PAIR} --printfittingdetails --plotfittingdetails --xlog ${COMB}
-      echo "[$(date)] MSMC-IM done for ${PAIR}"
+    # Initial population sizes are set to IM_N. With the MSMC-IM default (15,000), fits for the
+    # MOCH pairs converged to solutions with the two populations fully merged at all times.
+    if [[ ${RUN_IM} == 1 ]]; then
+      mkdir -p ${IM_DIR}
+      for BETA in ${IM_BETAS}; do
+        B1=$(printf '%g' ${BETA%,*}); B2=$(printf '%g' ${BETA#*,})
+        EST=${IM_DIR}/${PAIR}.b1_${B1}.b2_${B2}.MSMC_IM.estimates.txt
+        if [[ -s ${EST} ]]; then
+          echo "[$(date)] MSMC-IM ${PAIR} beta ${BETA} exists, skipping"; continue
+        fi
+        python3 ${MSMCIM}/MSMC_IM.py -mu ${MU} -p "${P_PAR}" -beta ${BETA} \
+          -N1 ${IM_N} -N2 ${IM_N} -o ${IM_DIR}/${PAIR} \
+          --printfittingdetails --plotfittingdetails --xlog ${COMB}
+        [[ -s ${EST} ]] || echo "WARNING: expected ${EST} not found; check MSMC-IM output names" >&2
+        echo "[$(date)] MSMC-IM done for ${PAIR}, beta ${BETA}"
+      done
     fi
   done
 done

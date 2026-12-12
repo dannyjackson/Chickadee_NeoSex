@@ -86,6 +86,16 @@ NEGMASK=${PROJDIR}/analyses/msmc_rccr/bPoeAtr1.hap1.softmask.bed \
 
 ## 3. Run MSMC2 within and across species, combine, MSMC-IM
 Defaults match the Sulidae runs (`-p 1*2+15*1+1*2 -i 100`). Add `RUN_IM=1 MU=<rate>` to also fit MSMC-IM; `MU` must equal `mu` in `6e`.
+
+MSMC-IM settings:
+- Initial population sizes: `-N1 200000 -N2 200000` (`IM_N`). With the MSMC-IM default (15,000), both MOCH pairs converged to fits in which the populations appeared fully merged at all times, which contradicts their near-zero RCCR.
+- Regularisation: β = (1e-8, 1e-6) (MSMC-IM default), with sensitivity runs at (1e-8, 1e-5) and (1e-9, 1e-6) (`IM_BETAS`).
+
+MSMC2 runs that already finished are skipped, so MSMC-IM can be added afterwards:
+```
+RUN_IM=1 MU=4.6e-9 nohup bash ${SCRIPTDIR}/6c_run_msmc_rccr.sh \
+  > ${PROJDIR}/analyses/msmc_rccr/run_msmc_im.log 2>&1 &
+```
 ```
 MSMC2=msmc2_Linux THREADS=24 nohup bash ${SCRIPTDIR}/6c_run_msmc_rccr.sh \
   > ${PROJDIR}/analyses/msmc_rccr/run_msmc.log 2>&1 &
@@ -94,7 +104,13 @@ Outputs in `analyses/msmc_rccr/output/`:
 - `within.{bcch,cach,moch}.final.txt`: Ne through time
 - `cross.{pair}.final.txt`: cross-coalescence rate
 - `combined.{pair}.final.txt`: lambda_00 / lambda_01 / lambda_11 → RCCR
-- `msmcim/{pair}.b1_1e-08.b2_1e-06.MSMC_IM.estimates.txt`: m(t), M(t) (only with RUN_IM=1; time in generations)
+- `msmcim_N200000/{pair}.b1_{β1}.b2_{β2}.MSMC_IM.estimates.txt`: m(t), M(t) for each β setting (only with RUN_IM=1; time in generations)
+
+Summarise and plot MSMC-IM across β settings:
+```
+python3 ${SCRIPTDIR}/6f_plot_msmc_im.py ${PROJDIR}/analyses/msmc_rccr/output/msmcim_N200000 \
+  --out ${PROJDIR}/analyses/msmc_rccr/output/msmc_im
+```
 
 ## 4. Bootstraps (optional; not in the Sulidae workflow)
 Each replicate reruns all six MSMC2 runs, so start with a few:
