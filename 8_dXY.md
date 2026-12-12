@@ -54,16 +54,16 @@ Z compartments are defined in BCCH reference coordinates:
 | Compartment | Coordinates |
 |---|---|
 | neo-PAR | 0–14.78 and 25.44–62.17 Mb |
-| neo non-PAR | 63.07–65.20 Mb |
 | ancestral non-PAR | 70.94–146.35 Mb |
 
-Two exclusions:
-- Windows that span a compartment boundary, or fall in the unresolved 65.20–65.50 Mb interval, are left out of the compartment totals.
+Exclusions:
+- Windows that span a compartment boundary are left out of the compartment totals.
+- The neo non-PAR (63.07–65.20 Mb) and the unresolved interval beside it (65.20–65.50 Mb) are left out of the summaries and the figure. Their windows remain in `dxy_Z.windows.tsv`.
 - Windows beyond 146.35 Mb are excluded from the summaries and the figure, but they remain in `dxy_Z.windows.tsv`.
 - Windows at 14.78–25.44 and 62.17–63.07 Mb are excluded from the neo-PAR totals. These intervals recombine in BCCH but not in MOCH. They are still drawn in panel A, which is shaded by recombination status in BCCH.
 - Windows at 65.50–70.94 Mb are excluded from the ancestral non-PAR totals because this interval is not placed on the CACH Z assembly. They are still drawn in panel A.
 
-Q is reported for the two non-recombining compartments (neo non-PAR and ancestral non-PAR).
+Q is reported for the ancestral non-PAR.
 
 Outputs:
 
@@ -71,12 +71,10 @@ Outputs:
 |---|---|
 | `dxy_Z.windows.tsv` | per window: dXY and RND for each ingroup pair |
 | `dxy_Z.summary.tsv` | per compartment × pair: dXY, RND and Da/R, each with a 95% CI |
-| `dxy_Z.test.tsv` | Q for each non-PAR Z compartment, with its 95% CI |
-| `dxy_Z.png` | (A) RND along the Z; (B) RND by compartment |
+| `dxy_Z.test.tsv` | Q for the ancestral non-PAR, with its 95% CI |
+| `dxy_Z.png`, `dxy_Z.pdf` | (A) RND along the Z; (B) RND by compartment, side by side |
 
 Notes:
-- **Confidence intervals:**
-  - CIs come from a bootstrap over 1 Mb blocks.
-  - The neo non-PAR (~2 Mb) has too few blocks for this, so it is resampled by window. Its CI ignores autocorrelation and is too narrow; the output flags it.
+- **Confidence intervals** come from a bootstrap over 1 Mb blocks.
 - **Effective population size:** the Z has a smaller ancestral Ne than the autosomes (3/4). This lowers expected Z divergence and so biases Q downward.
 - **Net divergence (Da/R):** reported as a descriptive statistic and not used for Q.
