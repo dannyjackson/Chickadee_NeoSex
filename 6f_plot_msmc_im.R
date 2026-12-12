@@ -173,7 +173,7 @@ print(s2, row.names = FALSE)
 ## ---- figure ---------------------------------------------------------------------------------
 
 is_main <- function(b1, b2) {
-  isTRUE(all.equal(b1, bd[1], tolerance = 1e-6)) && isTRUE(all.equal(b2, bd[2], tolerance = 1e-6))
+  abs(b1 / bd[1] - 1) < 1e-6 && abs(b2 / bd[2] - 1) < 1e-6
 }
 
 log_axis <- function() {

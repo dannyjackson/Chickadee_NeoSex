@@ -108,7 +108,7 @@ Outputs in `analyses/msmc_rccr/output/`:
 
 Summarise and plot MSMC-IM across β settings:
 ```
-python3 ${SCRIPTDIR}/6f_plot_msmc_im.py ${PROJDIR}/analyses/msmc_rccr/output/msmcim_N200000 \
+Rscript ${SCRIPTDIR}/6f_plot_msmc_im.R ${PROJDIR}/analyses/msmc_rccr/output/msmcim_N200000 \
   --out ${PROJDIR}/analyses/msmc_rccr/output/msmc_im
 ```
 
