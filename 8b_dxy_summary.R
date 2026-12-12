@@ -4,6 +4,8 @@
 #
 #   Rscript 8b_dxy_summary.R <pixydir> [--out dxy_Z] [--outgroup BOCH] [--min_sites 10000]
 #                                      [--block 1e6] [--boot 1000] [--seed 1]
+#                                      [--auto_chroms CM059930.1,CM059931.1,CM059932.1]
+#                                      [--auto_labels "Chr 1,Chr 2,Chr 3"]
 #
 # Input: <pixydir>/Z_{pi,dxy}.txt and, if present, <pixydir>/autosomes_{pi,dxy}.txt.
 #
@@ -23,6 +25,9 @@
 #   * Test statistic: Q = RND(BCCH, MOCH; ancestral non-PAR) / RND(BCCH, CACH; autosomes).
 #     Q > 1 indicates that BCCH-MOCH similarity on the Z is older than BCCH-CACH similarity on the
 #     autosomes.
+#
+# Figure: (A) RND along selected autosomes (--auto_chroms; drawn only if autosomes are present),
+# (B) RND along the Z, (C) RND by compartment. Panels A and B share the same y-axis.
 #
 # Outputs: <out>.windows.tsv, <out>.summary.tsv, <out>.test.tsv, <out>.png, <out>.pdf
 
@@ -179,9 +184,11 @@ write_tsv <- function(df, path, digits = 6) {
 ## ---- arguments ------------------------------------------------------------------------------
 
 usage <- "Usage: Rscript 8b_dxy_summary.R <pixydir> [--out dxy_Z] [--outgroup BOCH]
-       [--min_sites 10000] [--block 1e6] [--boot 1000] [--seed 1]\n"
+       [--min_sites 10000] [--block 1e6] [--boot 1000] [--seed 1]
+       [--auto_chroms CM059930.1,CM059931.1,CM059932.1] [--auto_labels 'Chr 1,Chr 2,Chr 3']\n"
 opt <- list(out = "dxy_Z", outgroup = "BOCH", min_sites = "10000", block = "1e6",
-            boot = "1000", seed = "1")
+            boot = "1000", seed = "1", auto_chroms = "CM059930.1,CM059931.1,CM059932.1",
+            auto_labels = "Chr 1,Chr 2,Chr 3")
 argv <- commandArgs(trailingOnly = TRUE)
 pos <- character(0)
 i <- 1
@@ -205,6 +212,10 @@ min_sites <- as.numeric(opt$min_sites)
 block     <- as.numeric(opt$block)
 boot      <- as.integer(opt$boot)
 set.seed(as.integer(opt$seed))
+auto_chroms <- strsplit(opt$auto_chroms, ",")[[1]]
+auto_labels <- strsplit(opt$auto_labels, ",")[[1]]
+if (length(auto_labels) != length(auto_chroms)) auto_labels <- auto_chroms
+names(auto_labels) <- auto_chroms
 
 
 ## ---- windows --------------------------------------------------------------------------------
@@ -318,18 +329,70 @@ break_gaps <- function(x, y) {
 }
 
 draw_figure <- function() {
-  layout(matrix(1:2, nrow = 1), widths = c(2.4, 1))
-  par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(3, 0.7, 0),
-      mar = c(4.5, 5, 6.5, 1))
   ylab <- paste0("RND (dXY / dXY to ", out, ")")
+  has_auto <- "autosomes" %in% summ$compartment
 
-  # A: RND along the Z, shaded by recombination status in BCCH
+  # Z windows (panel B)
   zw <- W[!W$compartment %in% c("autosomes", "anc_PAR"), ]
   zw <- zw[order(zw$start), ]
   x <- (zw$start + zw$end) / 2e6
   xmax <- max(x)
   yv <- unlist(zw[paste0("dxy_n:", ingroup_pairs)])
-  yr <- range(yv[is.finite(yv)])
+
+  # Selected autosomes (panel A), placed end to end with a gap between chromosomes
+  aw <- W[W$compartment == "autosomes" & W$chrom %in% auto_chroms, ]
+  achr <- auto_chroms[auto_chroms %in% aw$chrom]
+  has_a <- length(achr) > 0
+  if (has_a) {
+    alen <- vapply(achr, function(cc) max(aw$end[aw$chrom == cc]) / 1e6, numeric(1))
+    gap <- 0.02 * sum(alen)
+    aoff <- setNames(c(0, cumsum(alen + gap))[seq_along(achr)], achr)
+    aw <- aw[order(match(aw$chrom, achr), aw$start), ]
+    ax <- (aw$start + aw$end) / 2e6 + aoff[aw$chrom]
+    yv <- c(yv, unlist(aw[paste0("dxy_n:", ingroup_pairs)]))
+  }
+  yr <- range(yv[is.finite(yv)])     # shared by panels A and B
+
+  if (has_a) {
+    layout(matrix(c(1, 1, 2, 3), nrow = 2, byrow = TRUE), widths = c(2.4, 1), heights = c(1, 1.3))
+  } else {
+    layout(matrix(1:2, nrow = 1), widths = c(2.4, 1))
+  }
+  par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(3, 0.7, 0))
+  letters_used <- if (has_a) c("A", "B", "C") else c("", "A", "B")
+
+  # A: RND along selected autosomes
+  if (has_a) {
+    par(mar = c(4.5, 5, 3.5, 1))
+    xend <- aoff[length(achr)] + alen[length(achr)]
+    plot(NA, xlim = c(0, xend), ylim = yr, xaxs = "i", xaxt = "n", xlab = "", ylab = "", bty = "l")
+    title(ylab = ylab, line = 3.5)
+    title(xlab = "Position (Mb, BCCH reference)", line = 2.8)
+    abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
+    for (cc in achr) {
+      tk <- pretty(c(0, alen[cc]))
+      tk <- tk[tk <= alen[cc]]
+      axis(1, at = tk + aoff[cc], labels = tk)
+      mtext(auto_labels[cc], side = 3, at = aoff[cc] + alen[cc] / 2, line = 0.2, cex = 0.8, col = TEXT2)
+    }
+    seg_a <- match(aw$chrom, achr)                  # no smoothing across chromosomes
+    for (p in ingroup_pairs) {
+      col <- pick(PAIRCOL, p)
+      y <- aw[[paste0("dxy_n:", p)]]
+      raw <- break_gaps(ax, y)
+      smo <- break_gaps(ax, ave(y, seg_a, FUN = roll_median))
+      lines(raw$x, raw$y, col = adjustcolor(col, alpha.f = 0.35), lwd = 0.5)
+      lines(smo$x, smo$y, col = col, lwd = 2)
+      a <- summ[summ$compartment == "autosomes" & summ$pair == p, ]
+      if (nrow(a)) abline(h = a$dxy_n, col = col, lwd = 1, lty = "42")
+    }
+    box(bty = "l")
+    mtext(paste0("A   RND along ", paste(auto_labels[achr], collapse = ", "),
+                 " (dashed: autosomal value)"), side = 3, adj = 0, line = 1.8, cex = 1.1, col = "#191919")
+  }
+
+  # B: RND along the Z, shaded by recombination status in BCCH
+  par(mar = c(4.5, 5, 6.5, 1))
   plot(NA, xlim = c(0, xmax), ylim = yr, xaxs = "i", xlab = "Position on Z (Mb, BCCH reference)",
        ylab = "", bty = "l")
   title(ylab = ylab, line = 3.5)
@@ -364,16 +427,15 @@ draw_figure <- function() {
   box(bty = "l")
   legend("bottomleft", legend = pick(PAIRNAME, ingroup_pairs, ""), col = pick(PAIRCOL, ingroup_pairs),
          lwd = 2, bg = "white", box.col = NA, cex = 0.8, text.col = "#191919")
-  has_auto <- "autosomes" %in% summ$compartment
-  mtext(paste0("A   RND along the Z", if (has_auto) " (dashed: autosomal value)" else ""),
+  mtext(paste0(letters_used[2], "   RND along the Z", if (has_auto) " (dashed: autosomal value)" else ""),
         side = 3, adj = 0, line = 5, cex = 1.1, col = "#191919")
 
-  # B: compartment totals with block-bootstrap confidence intervals
+  # C: compartment totals with block-bootstrap confidence intervals
   k <- length(ingroup_pairs)
-  yr <- range(c(summ$dxy_n_lo, summ$dxy_n_hi), na.rm = TRUE)
-  plot(NA, xlim = c(0.5, length(comps) + 0.5), ylim = yr, xaxt = "n", xlab = "", ylab = "", bty = "l")
+  yr_c <- range(c(summ$dxy_n_lo, summ$dxy_n_hi), na.rm = TRUE)
+  plot(NA, xlim = c(0.5, length(comps) + 0.5), ylim = yr_c, xaxt = "n", xlab = "", ylab = "", bty = "l")
   title(ylab = ylab, line = 3.5)
-  abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
+  abline(h = pretty(yr_c), col = "#eeeeee", lwd = 0.8)
   axis(1, at = seq_along(comps), labels = LABEL[comps], tick = TRUE, padj = 0.5, cex.axis = 0.9)
   for (j in seq_along(ingroup_pairs)) {
     p <- ingroup_pairs[j]
@@ -385,15 +447,23 @@ draw_figure <- function() {
     points(xs, s$dxy_n, pch = 19, col = col, cex = 1.1)
   }
   box(bty = "l")
-  mtext("B   RND by compartment (95% CI)", side = 3, adj = 0, line = 5, cex = 1.1,
-        col = "#191919")
+  mtext(paste0(letters_used[3], "   RND by compartment (95% CI)"), side = 3, adj = 0, line = 5,
+        cex = 1.1, col = "#191919")
 }
 
-png(paste0(out_pref, ".png"), width = 15, height = 6, units = "in", res = 200)
+fig_h <- if (any(W$compartment == "autosomes" & W$chrom %in% auto_chroms)) 10.5 else 6
+sel <- W[W$compartment == "autosomes" & W$chrom %in% auto_chroms, ]
+if (nrow(sel)) {
+  cat("\nPanel A chromosomes (length, Mb): ",
+      paste(sprintf("%s = %s (%.1f)", auto_labels[unique(sel$chrom)], unique(sel$chrom),
+                    tapply(sel$end, sel$chrom, max)[unique(sel$chrom)] / 1e6), collapse = "; "), "\n", sep = "")
+}
+
+png(paste0(out_pref, ".png"), width = 15, height = fig_h, units = "in", res = 200)
 draw_figure()
 invisible(dev.off())
 
-pdf(paste0(out_pref, ".pdf"), width = 15, height = 6)
+pdf(paste0(out_pref, ".pdf"), width = 15, height = fig_h)
 draw_figure()
 invisible(dev.off())
 

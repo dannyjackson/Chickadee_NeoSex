@@ -46,7 +46,8 @@ The first command runs the Z only. The second adds the autosomes and skips Z chu
 
 ## 8b: compartment RND, block-bootstrap CIs and Q
 ```
-Rscript ${SCRIPTDIR}/8b_dxy_summary.R pixy --out dxy_Z
+Rscript ${SCRIPTDIR}/8b_dxy_summary.R pixy --out dxy_Z \
+  --auto_chroms CM059930.1,CM059931.1,CM059932.1 --auto_labels "Chr 1,Chr 2,Chr 3"
 ```
 
 Z compartments are defined in BCCH reference coordinates:
@@ -79,3 +80,9 @@ Notes:
 - **Confidence intervals** come from a bootstrap over 1 Mb blocks.
 - **Effective population size:** the Z has a smaller ancestral Ne than the autosomes (3/4). This lowers expected Z divergence and so biases Q downward.
 - **Net divergence (Da/R):** reported as a descriptive statistic and not used for Q.
+
+## 8c: grid RND across autosomes
+```
+cd ${PROJDIR}/analyses/dxy
+Rscript ${SCRIPTDIR}/8c_rnd_autosome_grid.R dxy_Z.windows.tsv --out rnd_autosomes
+```
