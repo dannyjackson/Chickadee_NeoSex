@@ -1,0 +1,364 @@
+#!/usr/bin/env Rscript
+# 8b_dxy_summary.R: relative node depth (RND) of species pairs along the Z chromosome and on the
+# autosomes, from pixy windows produced by 8a_dxy_allsites.sh. Base R only; no packages required.
+#
+#   Rscript 8b_dxy_summary.R <pixydir> [--out dxy_Z] [--outgroup BOCH] [--min_sites 10000]
+#                                      [--block 1e6] [--boot 1000] [--seed 1]
+#
+# Input: <pixydir>/Z_{pi,dxy}.txt and, if present, <pixydir>/autosomes_{pi,dxy}.txt.
+#
+# Method
+#   * Each Z window is assigned to a compartment using sex-chromosome boundaries in BCCH reference
+#     coordinates (Z_REGIONS). Windows spanning a boundary are labelled "boundary" and excluded
+#     from compartment totals.
+#   * Compartment totals are sum(count_diffs) / sum(count_comparisons) across windows.
+#   * RND = dXY / R, where R is the mean dXY between each ingroup species and the outgroup (BOCH)
+#     in the same compartment. Scaling by outgroup divergence removes differences in mutation rate
+#     among compartments, including male-biased mutation on the Z (Feder et al. 2005;
+#     Rosenzweig et al. 2016).
+#   * Net divergence Da = dXY - (pi1 + pi2) / 2 is reported as a descriptive statistic, scaled by R.
+#   * 95% confidence intervals come from a block bootstrap over 1 Mb blocks. Compartments with
+#     fewer than MIN_BLOCKS blocks are resampled by window; those intervals ignore autocorrelation
+#     and are flagged as too narrow.
+#   * Test statistic: Q = RND(BCCH, MOCH; Z compartment) / RND(BCCH, CACH; autosomes), computed
+#     for each non-recombining Z compartment. Q > 1 indicates that BCCH-MOCH similarity on the Z
+#     is older than BCCH-CACH similarity on the autosomes.
+#
+# Outputs: <out>.windows.tsv, <out>.summary.tsv, <out>.test.tsv, <out>.png
+
+# Z chromosome (CM059970.1 = NC_081289.1) compartments in BCCH reference coordinates.
+Z_REGIONS <- data.frame(
+  start = c(0,          14782500,       25440000,  62170000,       63070000,
+            65197050,   65501052,             70940000,     146352500),
+  end   = c(14782500,   25440000,       62170000,  63070000,       65197050,
+            65501052,   70940000,             146352500,    1e9),
+  label = c("neo_PAR",  "MOCH_stratum", "neo_PAR", "MOCH_stratum", "neo_nonPAR",
+            "uncertain", "anc_nonPAR_CACHgap", "anc_nonPAR", "anc_PAR"),
+  stringsAsFactors = FALSE)
+# neo_PAR:            PAR in BCCH and MOCH; autosomal in CACH
+# MOCH_stratum:       PAR in BCCH, non-PAR in MOCH
+# neo_nonPAR:         non-PAR in BCCH and MOCH
+# anc_nonPAR_CACHgap: ancestral non-PAR; not placed on the CACH Z
+# anc_PAR:            PAR in MOCH and CACH; not detected in BCCH
+
+# Compartments summarised, tested and plotted. Windows in other regions are kept in the window table only.
+COMPARTMENTS <- c("autosomes", "neo_PAR", "neo_nonPAR", "anc_nonPAR")
+NONPAR <- c("neo_nonPAR", "anc_nonPAR")   # Z compartments on which Q is evaluated
+LABEL <- c(autosomes = "Autosomes", neo_PAR = "Neo-PAR", neo_nonPAR = "Neo non-PAR",
+           anc_nonPAR = "Ancestral non-PAR")
+# Shading for the window plot follows recombination status in BCCH.
+SHADE <- data.frame(start = c(0, 63070000, 65501052),
+                    end   = c(63070000, 65197050, 1e9),
+                    label = c("neo-PAR", "neo\nnon-PAR", "ancestral non-PAR"),
+                    col   = c("#f2f2f2", "#c9c9c9", "#ffffff"),
+                    stringsAsFactors = FALSE)
+ORDER <- c("BCCH", "CACH", "MOCH", "BOCH")
+PAIRCOL <- c(BCCH_CACH = "#6a4ce2", BCCH_MOCH = "#008a17", CACH_MOCH = "#ec4647")
+PAIRNAME <- c(BCCH_CACH = "Black-capped vs Carolina", BCCH_MOCH = "Black-capped vs Mountain",
+              CACH_MOCH = "Carolina vs Mountain")
+TEXT2 <- "#666666"
+MIN_BLOCKS <- 5
+
+
+## ---- helpers ---------------------------------------------------------------------------------
+
+rank_pop <- function(x) { r <- match(x, ORDER); r[is.na(r)] <- 99; r }
+
+pair_key <- function(a, b) {
+  swap <- rank_pop(a) > rank_pop(b)
+  ifelse(swap, paste(b, a, sep = "_"), paste(a, b, sep = "_"))
+}
+
+pick <- function(named, key, default = "#888888") {
+  ifelse(key %in% names(named), named[key], default)
+}
+
+# Sum value columns per window and group, one output column per value x group ("<value>:<group>").
+widen <- function(d, group, values, prefix = "") {
+  d$key <- paste(d$chromosome, d$window_pos_1, d$window_pos_2, sep = "|")
+  keys <- unique(d$key)
+  out <- data.frame(key = keys, stringsAsFactors = FALSE)
+  for (g in sort(unique(d[[group]]))) {
+    s <- d[d[[group]] == g, ]
+    for (v in values) {
+      x <- tapply(s[[v]], s$key, sum, na.rm = TRUE)
+      col <- as.numeric(x[keys])
+      col[is.na(col)] <- 0
+      out[[paste0(prefix, v, ":", g)]] <- col
+    }
+  }
+  out
+}
+
+# One row per window with difference and comparison counts for each population and pair.
+read_pixy <- function(pixydir, prefix) {
+  fd <- file.path(pixydir, paste0(prefix, "_dxy.txt"))
+  fp <- file.path(pixydir, paste0(prefix, "_pi.txt"))
+  if (!file.exists(fd) || !file.exists(fp)) return(NULL)
+  d <- read.delim(fd, na.strings = "NA", stringsAsFactors = FALSE)
+  d$pair <- pair_key(d$pop1, d$pop2)
+  d <- widen(d, "pair", c("count_diffs", "count_comparisons", "no_sites"))
+  p <- read.delim(fp, na.strings = "NA", stringsAsFactors = FALSE)
+  p <- widen(p, "pop", c("count_diffs", "count_comparisons"), prefix = "pi_")
+  w <- merge(d, p, by = "key", all = TRUE, sort = FALSE)
+  w[is.na(w)] <- 0
+  k <- do.call(rbind, strsplit(w$key, "|", fixed = TRUE))
+  w <- data.frame(chrom = k[, 1], start = as.numeric(k[, 2]), end = as.numeric(k[, 3]),
+                  w[, setdiff(names(w), "key")], check.names = FALSE, stringsAsFactors = FALSE)
+  w[order(w$chrom, w$start), ]
+}
+
+z_compartment <- function(s, e) {
+  lab <- rep("boundary", length(s))
+  # pixy windows are 1-based and inclusive; the first matching region is used
+  for (i in rev(seq_len(nrow(Z_REGIONS)))) {
+    hit <- s >= Z_REGIONS$start[i] & e <= Z_REGIONS$end[i] + 1
+    lab[hit] <- Z_REGIONS$label[i]
+  }
+  lab
+}
+
+# Statistics from summed counts S (named list: column -> value, or vector of bootstrap replicates).
+stats <- function(S, pairs, pops, out) {
+  dxy <- setNames(lapply(pairs, function(p)
+    S[[paste0("count_diffs:", p)]] / S[[paste0("count_comparisons:", p)]]), pairs)
+  pi <- setNames(lapply(pops, function(q)
+    S[[paste0("pi_count_diffs:", q)]] / S[[paste0("pi_count_comparisons:", q)]]), pops)
+  ing <- setdiff(pops, out)
+  R <- Reduce(`+`, lapply(ing, function(q) dxy[[pair_key(q, out)]])) / length(ing)
+  res <- list(R = R)
+  for (p in pairs) {
+    ab <- strsplit(p, "_")[[1]]
+    if (out %in% ab) next
+    res[[paste0("dxy:", p)]] <- dxy[[p]]
+    res[[paste0("dxy_n:", p)]] <- dxy[[p]] / R
+    res[[paste0("da_n:", p)]] <- (dxy[[p]] - (pi[[ab[1]]] + pi[[ab[2]]]) / 2) / R
+  }
+  res
+}
+
+# Point totals and bootstrap totals. Resamples 1 Mb blocks, or single windows when a compartment
+# has fewer than MIN_BLOCKS blocks (returned as a negative unit count).
+summed <- function(sub, cols, boot) {
+  unit <- if (length(unique(sub$block)) >= MIN_BLOCKS) sub$block else as.character(sub$start)
+  M <- rowsum(as.matrix(sub[, cols]), unit)
+  n <- nrow(M)
+  idx <- matrix(sample.int(n, boot * n, replace = TRUE), nrow = boot)
+  pt <- as.list(colSums(M))
+  bs <- lapply(setNames(cols, cols), function(cl) rowSums(matrix(M[, cl][idx], nrow = boot)))
+  list(pt = pt, bs = bs, nblocks = if (length(unique(sub$block)) >= MIN_BLOCKS) n else -n)
+}
+
+ci <- function(x) unname(quantile(x, c(0.025, 0.975), na.rm = TRUE, type = 7))
+
+# Centred rolling median that skips missing values (min_periods as in pandas).
+roll_median <- function(y, k = 11, minp = 3) {
+  n <- length(y); h <- k %/% 2
+  vapply(seq_len(n), function(i) {
+    v <- y[max(1, i - h):min(n, i + h)]
+    v <- v[is.finite(v)]
+    if (length(v) >= minp) median(v) else NA_real_
+  }, numeric(1))
+}
+
+write_tsv <- function(df, path, digits = 6) {
+  num <- vapply(df, is.numeric, logical(1))
+  df[num] <- lapply(df[num], signif, digits = digits)
+  write.table(df, path, sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
+}
+
+
+## ---- arguments ------------------------------------------------------------------------------
+
+usage <- "Usage: Rscript 8b_dxy_summary.R <pixydir> [--out dxy_Z] [--outgroup BOCH]
+       [--min_sites 10000] [--block 1e6] [--boot 1000] [--seed 1]\n"
+opt <- list(out = "dxy_Z", outgroup = "BOCH", min_sites = "10000", block = "1e6",
+            boot = "1000", seed = "1")
+argv <- commandArgs(trailingOnly = TRUE)
+pos <- character(0)
+i <- 1
+while (i <= length(argv)) {
+  if (startsWith(argv[i], "--")) {
+    k <- gsub("-", "_", substring(argv[i], 3))
+    if (k %in% c("help", "h")) { cat(usage); quit(status = 0) }
+    if (!k %in% names(opt) || i == length(argv)) stop("Unknown or incomplete option: ", argv[i])
+    opt[[k]] <- argv[i + 1]
+    i <- i + 2
+  } else {
+    pos <- c(pos, argv[i])
+    i <- i + 1
+  }
+}
+if (length(pos) != 1) { cat(usage); quit(status = 1) }
+pixydir   <- pos[1]
+out_pref  <- opt$out
+out       <- toupper(opt$outgroup)
+min_sites <- as.numeric(opt$min_sites)
+block     <- as.numeric(opt$block)
+boot      <- as.integer(opt$boot)
+set.seed(as.integer(opt$seed))
+
+
+## ---- windows --------------------------------------------------------------------------------
+
+z <- read_pixy(pixydir, "Z")
+if (is.null(z)) stop("No Z_dxy.txt / Z_pi.txt in ", pixydir)
+z$compartment <- z_compartment(z$start, z$end)
+auto <- read_pixy(pixydir, "autosomes")
+
+pairs <- sort(unique(sub("^count_diffs:", "", grep("^count_diffs:", names(z), value = TRUE))))
+pops <- unique(sub("^pi_count_diffs:", "", grep("^pi_count_diffs:", names(z), value = TRUE)))
+pops <- pops[order(rank_pop(pops), pops)]
+if (!out %in% pops) stop("Outgroup ", out, " not among pixy populations ", paste(pops, collapse = ", "))
+ingroup_pairs <- pairs[!vapply(strsplit(pairs, "_"), function(x) out %in% x, logical(1))]
+cols <- grep("^(count_|pi_count_)", names(z), value = TRUE)
+
+W <- z
+if (!is.null(auto)) {
+  auto$compartment <- "autosomes"
+  W <- rbind(z, auto[, names(z)])
+}
+
+# Exclude windows in which any pair has fewer than min_sites callable sites.
+W$min_sites <- do.call(pmin, W[paste0("no_sites:", pairs)])
+W <- W[W$min_sites >= min_sites, ]
+W$block <- paste0(W$chrom, ":", floor(W$start / block))
+
+# Per-window RND, for plotting.
+ing <- setdiff(pops, out)
+Rw <- rowMeans(sapply(ing, function(q) {
+  pk <- pair_key(q, out)
+  W[[paste0("count_diffs:", pk)]] / W[[paste0("count_comparisons:", pk)]]
+}))
+for (p in ingroup_pairs) {
+  W[[paste0("dxy:", p)]] <- W[[paste0("count_diffs:", p)]] / W[[paste0("count_comparisons:", p)]]
+  W[[paste0("dxy_n:", p)]] <- W[[paste0("dxy:", p)]] / Rw
+}
+write.table(W, paste0(out_pref, ".windows.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+comps <- COMPARTMENTS[COMPARTMENTS %in% unique(W$compartment)]
+
+
+## ---- compartment summaries -------------------------------------------------------------------
+
+rows <- list()
+draws <- list()
+for (comp in comps) {
+  sub <- W[W$compartment == comp, ]
+  sm <- summed(sub, cols, boot)
+  s_pt <- stats(sm$pt, pairs, pops, out)
+  s_bs <- stats(sm$bs, pairs, pops, out)
+  draws[[comp]] <- list(pt = s_pt, bs = s_bs, nblocks = sm$nblocks)
+  for (p in ingroup_pairs) {
+    r <- data.frame(compartment = comp, pair = p, n_windows = nrow(sub),
+                    ci_unit = if (sm$nblocks > 0) "1Mb blocks" else "windows (CI too narrow)",
+                    n_units = abs(sm$nblocks), R_outgroup_dxy = s_pt$R, stringsAsFactors = FALSE)
+    for (k in c("dxy", "dxy_n", "da_n")) {
+      key <- paste0(k, ":", p)
+      b <- ci(s_bs[[key]])
+      r[[k]] <- s_pt[[key]]
+      r[[paste0(k, "_lo")]] <- b[1]
+      r[[paste0(k, "_hi")]] <- b[2]
+    }
+    rows[[length(rows) + 1]] <- r
+  }
+}
+summ <- do.call(rbind, rows)
+write_tsv(summ, paste0(out_pref, ".summary.tsv"))
+
+
+## ---- Q = RND(BCCH, MOCH) on each non-PAR Z compartment / RND(BCCH, CACH) on the autosomes ------
+
+tests <- NULL
+if ("autosomes" %in% comps) {
+  num <- "dxy_n:BCCH_MOCH"
+  den <- "dxy_n:BCCH_CACH"
+  rec <- list()
+  for (zc in comps[comps %in% NONPAR]) {
+    q <- draws[[zc]]$pt[[num]] / draws[["autosomes"]]$pt[[den]]
+    b <- ci(draws[[zc]]$bs[[num]] / draws[["autosomes"]]$bs[[den]])
+    outcome <- if (b[1] > 1) "Q > 1" else if (b[2] < 1) "Q < 1" else "CI includes 1"
+    if (draws[[zc]]$nblocks < 0) outcome <- paste(outcome, "(window-level CI, too narrow)")
+    rec[[length(rec) + 1]] <- data.frame(Z_compartment = zc, Q = q, lo = b[1], hi = b[2],
+                                         outcome = outcome, stringsAsFactors = FALSE)
+  }
+  tests <- do.call(rbind, rec)
+  write_tsv(tests, paste0(out_pref, ".test.tsv"), digits = 4)
+}
+
+show <- summ[, c("compartment", "pair", "n_windows", "dxy", "dxy_n", "dxy_n_lo", "dxy_n_hi")]
+show[4:7] <- lapply(show[4:7], signif, 4)
+print(show, row.names = FALSE)
+if (!is.null(tests)) {
+  cat("\nQ = RND(BCCH, MOCH; Z) / RND(BCCH, CACH; autosomes)\n")
+  t2 <- tests
+  t2[2:4] <- lapply(t2[2:4], round, 3)
+  print(t2, row.names = FALSE)
+}
+
+
+## ---- figure ---------------------------------------------------------------------------------
+
+png(paste0(out_pref, ".png"), width = 11, height = 8, units = "in", res = 200)
+layout(matrix(1:2, ncol = 1), heights = c(1.3, 1))
+par(fg = "#bbbbbb", col.axis = TEXT2, col.lab = "#191919", las = 1, mgp = c(3, 0.7, 0))
+ylab <- paste0("RND (dXY / dXY to ", out, ")")
+
+# A: RND along the Z, shaded by recombination status in BCCH
+par(mar = c(4.5, 5, 4.5, 1))
+zw <- W[!W$compartment %in% c("autosomes", "anc_PAR"), ]
+zw <- zw[order(zw$start), ]
+x <- (zw$start + zw$end) / 2e6
+xmax <- max(x)
+yv <- unlist(zw[paste0("dxy_n:", ingroup_pairs)])
+yr <- range(yv[is.finite(yv)])
+plot(NA, xlim = c(0, xmax), ylim = yr, xaxs = "i", xlab = "Position on Z (Mb, BCCH reference)",
+     ylab = "", bty = "l")
+title(ylab = ylab, line = 3.5)
+for (j in seq_len(nrow(SHADE))) {
+  e <- min(SHADE$end[j] / 1e6, xmax)
+  rect(SHADE$start[j] / 1e6, yr[1] - 1, e, yr[2] + 1, col = SHADE$col[j], border = NA)
+  mtext(SHADE$label[j], side = 3, at = (SHADE$start[j] / 1e6 + e) / 2, line = 0.2,
+        cex = 0.7, col = TEXT2)
+}
+abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
+seg <- cumsum(c(TRUE, zw$compartment[-1] != zw$compartment[-nrow(zw)]))   # no smoothing across boundaries
+for (p in ingroup_pairs) {
+  col <- pick(PAIRCOL, p)
+  y <- zw[[paste0("dxy_n:", p)]]
+  lines(x, y, col = adjustcolor(col, alpha.f = 0.35), lwd = 0.5)
+  lines(x, ave(y, seg, FUN = roll_median), col = col, lwd = 2)
+  a <- summ[summ$compartment == "autosomes" & summ$pair == p, ]
+  if (nrow(a)) abline(h = a$dxy_n, col = col, lwd = 1, lty = "42")
+}
+box(bty = "l")
+legend("bottomleft", legend = pick(PAIRNAME, ingroup_pairs, ""), col = pick(PAIRCOL, ingroup_pairs),
+       lwd = 2, bg = "white", box.col = NA, cex = 0.8, text.col = "#191919")
+has_auto <- "autosomes" %in% summ$compartment
+mtext(paste0("A   RND along the Z", if (has_auto) " (dashed: autosomal value)" else ""),
+      side = 3, adj = 0, line = 2.2, cex = 1.1, col = "#191919")
+
+# B: compartment totals with block-bootstrap confidence intervals
+par(mar = c(3, 5, 3, 1))
+k <- length(ingroup_pairs)
+yr <- range(c(summ$dxy_n_lo, summ$dxy_n_hi), na.rm = TRUE)
+plot(NA, xlim = c(0.5, length(comps) + 0.5), ylim = yr, xaxt = "n", xlab = "", ylab = "", bty = "l")
+title(ylab = ylab, line = 3.5)
+abline(h = pretty(yr), col = "#eeeeee", lwd = 0.8)
+axis(1, at = seq_along(comps), labels = LABEL[comps], tick = TRUE)
+for (j in seq_along(ingroup_pairs)) {
+  p <- ingroup_pairs[j]
+  s <- summ[summ$pair == p, ]
+  s <- s[match(comps, s$compartment), ]
+  xs <- seq_along(comps) + (j - (k + 1) / 2) * 0.22
+  col <- pick(PAIRCOL, p)
+  segments(xs, s$dxy_n_lo, xs, s$dxy_n_hi, col = col, lwd = 1.5)
+  points(xs, s$dxy_n, pch = 19, col = col, cex = 1.1)
+}
+box(bty = "l")
+mtext("B   RND by compartment (95% block-bootstrap CI)", side = 3, adj = 0, line = 1, cex = 1.1,
+      col = "#191919")
+invisible(dev.off())
+
+cat("\nwrote ", out_pref, ".windows.tsv, ", out_pref, ".summary.tsv, ",
+    if (!is.null(tests)) paste0(out_pref, ".test.tsv, ") else "", out_pref, ".png\n", sep = "")

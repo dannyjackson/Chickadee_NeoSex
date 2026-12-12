@@ -1,35 +1,38 @@
-# dXY across the Z: testing introgression against species-tree models
+# Relative node depth across the Z chromosome
 
-Asks whether BCCH and MOCH are most similar on the Z (and in the neo non-PAR) because:
-- **Model 1:** introgression after the BCCH–CACH split. BCCH–MOCH Z divergence is *younger* than autosomal BCCH–CACH divergence (ratio < 1).
-- **Model 2:** BCCH–MOCH is the species tree, and BCCH–CACH gene flow swamped the autosomes. BCCH–MOCH Z divergence is *older* than autosomal BCCH–CACH divergence (ratio > 1).
+BCCH and MOCH share the most similar Z chromosomes, including in the neo non-PAR, while BCCH and CACH are most similar across the autosomes. This analysis compares the depth of BCCH–MOCH divergence on the non-recombining Z with the depth of BCCH–CACH divergence on the autosomes:
 
-Both sides are scaled by divergence to BOCH, the outgroup, so the faster Z mutation rate (male mutation bias) cancels out.
+Q = RND(BCCH, MOCH; Z compartment) / RND(BCCH, CACH; autosomes)
 
-The existing VCFs (`1a_Call_Variants.md`) are variant-only (`bcftools call -mv`), so 8a makes new all-sites calls. These include invariant sites, which pixy needs for the dXY denominator. Calls are on males only: ZZ males give true diploid Z genotypes, and the same males are used for the autosomes.
+- Q > 1: BCCH–MOCH similarity on the Z is older than BCCH–CACH similarity on the autosomes.
+- Q < 1: BCCH–MOCH similarity on the Z is younger than BCCH–CACH similarity on the autosomes.
+
+RND is dXY divided by mean dXY to the outgroup (BOCH) in the same compartment (Feder et al. 2005; Rosenzweig et al. 2016). This scaling removes differences in mutation rate between the Z and the autosomes, including male-biased mutation.
+
+Genotypes are called at all sites, including invariant ones, because pixy needs every callable site in the dXY denominator. Only males are called: ZZ males give diploid Z genotypes. The same males are used for the autosomes.
 
 ## Setup
 ```
 micromamba activate bcf
-micromamba install -n bcf -c conda-forge -c bioconda pixy pandas matplotlib
+micromamba install -n bcf -c conda-forge -c bioconda pixy r-base
 
 PROJDIR=/nas/bcch_for_danny
 SCRIPTDIR=${PROJDIR}/scripts/Chickadee_NeoSex
-cd $SCRIPTDIR && git pull
 mkdir -p ${PROJDIR}/analyses/dxy
 ```
 
-## 8a: all-sites calls and pixy (pi + dXY in 100 kb windows)
-Run the Z first; it is much faster. Then run the autosomes.
+## 8a: all-sites calls and pixy (π and dXY in 100 kb windows)
 ```
 cd ${PROJDIR}/analyses/dxy
 DO_AUTOS=0 nohup bash ${SCRIPTDIR}/8a_dxy_allsites.sh > 8a.Z.log 2>&1 &
-nohup bash ${SCRIPTDIR}/8a_dxy_allsites.sh > 8a.all.log 2>&1 &     # skips finished Z chunks
+nohup bash ${SCRIPTDIR}/8a_dxy_allsites.sh > 8a.all.log 2>&1 &
 ```
+The first command runs the Z only. The second adds the autosomes and skips Z chunks that are already finished.
+
 - Inputs:
   - male lists from `analyses/sex_inference/{sp}/sex_calls.tsv`
   - BAMs from `reference_lists/sorted_bams.noW_genome.txt`
-  - the no-W reference
+  - the reference genome without the W
 - Defaults:
   - 24 threads (`THREADS`)
   - 5 Mb calling chunks (`CHUNK`)
@@ -39,35 +42,41 @@ nohup bash ${SCRIPTDIR}/8a_dxy_allsites.sh > 8a.all.log 2>&1 &     # skips finis
 - Optional:
   - repeat mask: `NEGMASK=bed`
   - autosome subset: `AUTOS=list.txt`
-- Restartable: finished chunks are skipped.
+- Completed chunks are skipped, so a run can be resumed.
 
-## 8b: compartments, outgroup scaling, block-bootstrap CIs, and the test
+## 8b: compartment RND, block-bootstrap CIs and Q
 ```
-python3 ${SCRIPTDIR}/8b_dxy_summary.py pixy --out dxy_Z --mu 4.6e-9 --gen bcch=3.0,cach=2.3,moch=2.6
+Rscript ${SCRIPTDIR}/8b_dxy_summary.R pixy --out dxy_Z
 ```
-Z compartments use the PhaseWY / Genespace boundaries in BCCH coordinates:
+
+Z compartments are defined in BCCH reference coordinates:
 
 | Compartment | Coordinates |
 |---|---|
 | neo-PAR | 0–14.78 and 25.44–62.17 Mb |
-| MOCH-only stratum | 14.78–25.44 and 62.17–63.07 Mb |
 | neo non-PAR | 63.07–65.20 Mb |
-| ancestral non-PAR | 65.50–146.35 Mb; 65.50–70.94 Mb is reported separately because that stretch is not placed on the CACH Z |
-| ancestral PAR | from 146.35 Mb to the end |
+| ancestral non-PAR | 70.94–146.35 Mb |
 
-Windows that cross a boundary are dropped from the totals. "Autosomes (low π)" is the bottom quartile of autosomal windows by mean within-species π, used as a low-recombination proxy.
+Two exclusions:
+- Windows that span a compartment boundary, or fall in the unresolved 65.20–65.50 Mb interval, are left out of the compartment totals.
+- Windows beyond 146.35 Mb are excluded from the summaries and the figure, but they remain in `dxy_Z.windows.tsv`.
+- Windows at 14.78–25.44 and 62.17–63.07 Mb are excluded from the neo-PAR totals. These intervals recombine in BCCH but not in MOCH. They are still drawn in panel A, which is shaded by recombination status in BCCH.
+- Windows at 65.50–70.94 Mb are excluded from the ancestral non-PAR totals because this interval is not placed on the CACH Z assembly. They are still drawn in panel A.
+
+Q is reported for the two non-recombining compartments (neo non-PAR and ancestral non-PAR).
 
 Outputs:
 
 | File | Contents |
 |---|---|
-| `dxy_Z.windows.tsv` | per window: raw and outgroup-scaled dXY |
-| `dxy_Z.summary.tsv` | per compartment × pair: dXY, scaled dXY, scaled Da, years, 95% CIs |
-| `dxy_Z.test.tsv` | scaled Z BCCH–MOCH ÷ scaled autosomal BCCH–CACH, with the verdict |
-| `dxy_Z.png` | (A) scaled dXY along the Z; (B) compartment totals |
+| `dxy_Z.windows.tsv` | per window: dXY and RND for each ingroup pair |
+| `dxy_Z.summary.tsv` | per compartment × pair: dXY, RND and Da/R, each with a 95% CI |
+| `dxy_Z.test.tsv` | Q for each non-PAR Z compartment, with its 95% CI |
+| `dxy_Z.png` | (A) RND along the Z; (B) RND by compartment |
 
 Notes:
-- **The test applies only to non-PAR compartments.** PAR compartments get a ratio for reference but no verdict.
-- **The neo non-PAR is only ~2 Mb**, too small for 1 Mb blocks. Its CI is resampled by window, so it is too narrow, and the output flags it.
-- **Smaller ancestral Ne on the Z (3/4)** lowers Z dXY under either model, slightly favouring a ratio < 1. Read the Da ratio alongside the dXY ratio, since Da is less affected.
-- **Years scale with mu, which is still a placeholder.** The ratios do not depend on mu.
+- **Confidence intervals:**
+  - CIs come from a bootstrap over 1 Mb blocks.
+  - The neo non-PAR (~2 Mb) has too few blocks for this, so it is resampled by window. Its CI ignores autocorrelation and is too narrow; the output flags it.
+- **Effective population size:** the Z has a smaller ancestral Ne than the autosomes (3/4). This lowers expected Z divergence and so biases Q downward.
+- **Net divergence (Da/R):** reported as a descriptive statistic and not used for Q.

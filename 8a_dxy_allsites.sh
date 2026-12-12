@@ -1,26 +1,26 @@
 #!/bin/bash
 # 8a_dxy_allsites.sh
-# All-sites calls (males only) on the Z and autosomes, then windowed pi and dXY with pixy.
+# All-sites genotype calls (males only) on the Z and autosomes, followed by windowed pi and
+# dXY with pixy.
 #
-# Why a new call: the existing VCFs (1a_Call_Variants.md) were made with `bcftools call -mv`,
-# i.e. variant sites only. dXY needs every callable site in the denominator, otherwise it is
-# inflated, and by different amounts on the Z and the autosomes.
+# Invariant sites are retained (bcftools call -m without -v) because pixy requires all callable
+# sites in the denominator of pi and dXY; variant-only VCFs inflate both.
 #
-# Males only: males are ZZ, so the Z is called as a true diploid; females would appear as
-# false homozygotes on the Z. The same males are used for the autosomes so the compartments
-# are directly comparable. BOCH males are the outgroup used in 8b to scale mutation rate.
+# Only males are called. Males are ZZ, so Z genotypes are diploid; hemizygous females would be
+# called as homozygous on the Z. The same males are used for the autosomes so that the two
+# compartments are comparable. BOCH is the outgroup used by 8b_dxy_summary.R.
 #
-# Usage (all variables can be overridden on the command line):
-#   nohup bash ${SCRIPTDIR}/8a_dxy_allsites.sh > ${PROJDIR}/analyses/dxy/8a.log 2>&1 &
-#   DO_AUTOS=0 bash 8a_dxy_allsites.sh                    # Z only (run this first; much faster)
-#   AUTOS=my_autosome_subset.txt bash 8a_dxy_allsites.sh  # a subset of autosomes, one name per line
+# Usage (all variables can be overridden in the environment):
+#   bash 8a_dxy_allsites.sh                               # Z and autosomes
+#   DO_AUTOS=0 bash 8a_dxy_allsites.sh                    # Z only
+#   AUTOS=autosome_subset.txt bash 8a_dxy_allsites.sh     # autosome subset, one name per line
 #   NEGMASK=repeats.bed bash 8a_dxy_allsites.sh           # exclude repeat / low-mappability regions
 #
-# Re-running skips chunks that already finished, so an interrupted run can be restarted.
+# Chunks with an existing index are skipped, so an interrupted run can be resumed.
 
 set -euo pipefail
 eval "$(micromamba shell hook --shell bash)"
-micromamba activate ${ENV:-bcf}            # needs bcftools, htslib and pixy (see 8_dXY.md)
+micromamba activate ${ENV:-bcf}            # bcftools, htslib, pixy
 
 PROJDIR=${PROJDIR:-/nas/bcch_for_danny}
 REF_noW=${REF_noW:-${PROJDIR}/data_from_will/ncbi_dataset/data/GCA_030490865.1/GCA_030490865.1_bPoeAtr1.hap1_genomic.no_W.fna}
@@ -32,9 +32,9 @@ OUTDIR=${OUTDIR:-${PROJDIR}/analyses/dxy}
 ZCHR=${ZCHR:-CM059970.1}
 SPECIES=${SPECIES:-"bcch cach moch boch"}
 DO_AUTOS=${DO_AUTOS:-1}
-THREADS=${THREADS:-24}           # shared server: max 24 cores
-CHUNK=${CHUNK:-5000000}          # calling chunk size (bp); one chunk per core at a time
-WIN=${WIN:-100000}               # pixy window size; 100 kb matches the Twisst windows
+THREADS=${THREADS:-24}
+CHUNK=${CHUNK:-5000000}          # calling chunk size (bp)
+WIN=${WIN:-100000}               # pixy window size (bp)
 MAPQ=${MAPQ:-20}
 BASEQ=${BASEQ:-20}
 MIN_DP=${MIN_DP:-5}              # genotypes with DP below this are set to missing
@@ -56,7 +56,7 @@ echo "  Neg. mask:   ${NEGMASK:-none}"
 : > lists/populations.txt
 for sp in ${SPECIES}; do
     SEX=${SEXDIR}/${sp}/sex_calls.tsv
-    [[ -s ${SEX} ]] || { echo "Missing ${SEX}; run 2_Infer_Sex.md first" >&2; exit 1; }
+    [[ -s ${SEX} ]] || { echo "Missing ${SEX}; sex calls are required" >&2; exit 1; }
     SPUP=$(echo ${sp} | tr '[:lower:]' '[:upper:]')
     # sex_calls.tsv: header line, sample in column 1, sex (M/F) in the last column
     awk 'NR > 1 && $NF == "M" {print $1}' ${SEX} > lists/${sp}.males.txt
@@ -78,7 +78,7 @@ call_chunk() {
     set -o pipefail
     local region=$1
     local out=chunks/$(echo ${region} | tr ':-' '__').vcf.gz
-    [[ -s ${out}.tbi ]] && return 0                       # finished in an earlier run
+    [[ -s ${out}.tbi ]] && return 0                       # already completed
     local mask=()
     [[ -n ${NEGMASK} ]] && mask=(-T ^${NEGMASK})
     bcftools mpileup -f ${REF_noW} -r ${region} -b ${BAMLIST} -S lists/males.txt \
@@ -121,4 +121,4 @@ echo "[$(date)] pixy"
 run_pixy vcf/allsites.Z.males.vcf.gz Z
 [[ ${DO_AUTOS} == 1 ]] && run_pixy vcf/allsites.autosomes.males.vcf.gz autosomes
 
-echo "[$(date)] Done. Next: python3 8b_dxy_summary.py ${OUTDIR}/pixy"
+echo "[$(date)] Done. Next: Rscript 8b_dxy_summary.R ${OUTDIR}/pixy"
