@@ -54,16 +54,15 @@ Z compartments are defined in BCCH reference coordinates:
 | Compartment | Coordinates |
 |---|---|
 | neo-PAR | 0–14.78 and 25.44–62.17 Mb |
-| ancestral non-PAR | 70.94–146.35 Mb |
+| ancestral non-PAR | 65.50–146.35 Mb |
 
 Exclusions:
 - Windows that span a compartment boundary are left out of the compartment totals.
-- The neo non-PAR (63.07–65.20 Mb) and the unresolved interval beside it (65.20–65.50 Mb) are left out of the summaries and the figure. Their windows remain in `dxy_Z.windows.tsv`.
+- The neo non-PAR (63.07–65.20 Mb) and the unresolved interval beside it (65.20–65.50 Mb) are left out of the compartment totals. They are drawn in panel A.
 - Windows beyond 146.35 Mb are excluded from the summaries and the figure, but they remain in `dxy_Z.windows.tsv`.
 - Windows at 14.78–25.44 and 62.17–63.07 Mb are excluded from the neo-PAR totals. These intervals recombine in BCCH but not in MOCH. They are still drawn in panel A, which is shaded by recombination status in BCCH.
-- Windows at 65.50–70.94 Mb are excluded from the ancestral non-PAR totals because this interval is not placed on the CACH Z assembly. They are still drawn in panel A.
 
-Panel A marks every excluded interval: hatching where windows are drawn but left out of the totals, and solid grey where windows are not drawn at all.
+Panel A shows RND in every window from 0 to 146.35 Mb and marks the intervals left out of the compartment totals. Panel B summarises only the neo-PAR, the ancestral non-PAR and the autosomes.
 
 Q is reported for the ancestral non-PAR.
 

@@ -29,39 +29,36 @@
 # Z chromosome (CM059970.1 = NC_081289.1) compartments in BCCH reference coordinates.
 Z_REGIONS <- data.frame(
   start = c(0,          14782500,       25440000,  62170000,       63070000,
-            65197050,   65501052,             70940000,     146352500),
+            65197050,   65501052,             146352500),
   end   = c(14782500,   25440000,       62170000,  63070000,       65197050,
-            65501052,   70940000,             146352500,    1e9),
+            65501052,   146352500,            1e9),
   label = c("neo_PAR",  "MOCH_stratum", "neo_PAR", "MOCH_stratum", "neo_nonPAR",
-            "uncertain", "anc_nonPAR_CACHgap", "anc_nonPAR", "anc_PAR"),
+            "uncertain", "anc_nonPAR",           "anc_PAR"),
   stringsAsFactors = FALSE)
 # neo_PAR:            PAR in BCCH and MOCH; autosomal in CACH
 # MOCH_stratum:       PAR in BCCH, non-PAR in MOCH
 # neo_nonPAR:         non-PAR in BCCH and MOCH
-# anc_nonPAR_CACHgap: ancestral non-PAR; not placed on the CACH Z
 # anc_PAR:            PAR in MOCH and CACH; not detected in BCCH
 
-# Compartments summarised, tested and plotted. Windows in other regions are kept in the window table only.
+# Compartments summarised in panel B and in the summary table. All Z windows up to the ancestral PAR are drawn in panel A.
 COMPARTMENTS <- c("autosomes", "neo_PAR", "anc_nonPAR")
 NONPAR <- c("anc_nonPAR")   # Z compartment on which Q is evaluated
 LABEL <- c(autosomes = "Autosomes", neo_PAR = "Neo-PAR", anc_nonPAR = "Ancestral\nnon-PAR")
-# Interval left out of the window plot (neo non-PAR and the unresolved interval beside it).
-OMIT_PLOT <- c(63070000, 65501052)
 # Shading for the window plot follows recombination status in BCCH.
 SHADE <- data.frame(start = c(0, 65501052),
                     end   = c(63070000, 1e9),
                     label = c("neo-PAR", "ancestral non-PAR"),
                     col   = c("#f2f2f2", "#ffffff"),
                     stringsAsFactors = FALSE)
-# Z intervals excluded from compartment totals, drawn over the shading so that they are visible.
-# density > 0 draws hatching at the given angle; density < 0 gives a solid fill.
+# Z intervals plotted in panel A but excluded from compartment totals in panel B, because their
+# inheritance differs among species or is unresolved. density > 0 draws hatching at the given
+# angle; density < 0 gives a solid fill.
 EXCLUDED_STYLE <- data.frame(
-  region  = c("MOCH_stratum", "neo_nonPAR", "uncertain", "anc_nonPAR_CACHgap"),
-  legend  = c("MOCH-specific stratum", "Neo non-PAR (not plotted)",
-              "Neo/ancestral boundary (not plotted)", "Not placed on CACH Z"),
-  col     = c("#a6a6a6", "#c4c4c4", "#8c8c8c", "#a6a6a6"),
-  density = c(14, -1, -1, 14),
-  angle   = c(45, 0, 0, 135),
+  region  = c("MOCH_stratum", "neo_nonPAR", "uncertain"),
+  legend  = c("MOCH-specific stratum", "Neo non-PAR", "Neo/ancestral boundary"),
+  col     = c("#a6a6a6", "#d4d4d4", "#a6a6a6"),
+  density = c(14, -1, 14),
+  angle   = c(45, 0, 135),
   stringsAsFactors = FALSE)
 ORDER <- c("BCCH", "CACH", "MOCH", "BOCH")
 PAIRCOL <- c(BCCH_CACH = "#6a4ce2", BCCH_MOCH = "#008a17", CACH_MOCH = "#ec4647")
@@ -310,8 +307,8 @@ if (!is.null(tests)) {
 
 ## ---- figure ---------------------------------------------------------------------------------
 
-# Insert NA wherever consecutive windows are more than 1 Mb apart, so that lines are not drawn
-# across the omitted interval.
+# Insert NA wherever consecutive windows are more than 1 Mb apart (runs of filtered windows), so
+# that lines are not drawn across missing data.
 break_gaps <- function(x, y) {
   gap <- which(diff(x) > 1)
   if (!length(gap)) return(list(x = x, y = y))
@@ -327,8 +324,7 @@ draw_figure <- function() {
   ylab <- paste0("RND (dXY / dXY to ", out, ")")
 
   # A: RND along the Z, shaded by recombination status in BCCH
-  zw <- W[!W$compartment %in% c("autosomes", "anc_PAR") &
-          !(W$end > OMIT_PLOT[1] & W$start < OMIT_PLOT[2]), ]
+  zw <- W[!W$compartment %in% c("autosomes", "anc_PAR"), ]
   zw <- zw[order(zw$start), ]
   x <- (zw$start + zw$end) / 2e6
   xmax <- max(x)
